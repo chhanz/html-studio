@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { type Deck, type NewDeckRequest, makeClient } from './api'
 import { BuildPanel } from './components/BuildPanel'
 import { CheckPanel } from './components/CheckPanel'
+import { AgentPicker } from './components/AgentPicker'
 import { DeckChat } from './components/DeckChat'
 import { NotesPanel } from './components/NotesPanel'
 import { CodeEditor } from './components/CodeEditor'
@@ -189,13 +190,16 @@ function Studio() {
           {status ? ` · ${t('footer.version')} ${status.version}` : ''}
           {` · ui ${__HS_BUILD__}`}
         </span>
-        <div className="ml-auto inline-flex items-center gap-1" role="group" aria-label={t('lang.label')}>
+        <div className="ml-auto inline-flex items-center gap-3">
+        <AgentPicker t={t} />
+        <div className="inline-flex items-center gap-1" role="group" aria-label={t('lang.label')}>
           <span className="text-muted mr-1">{t('lang.label')}</span>
           {(['auto', ...LOCALES] as LocalePref[]).map((p) => (
             <SmallBtn key={p} active={pref === p} aria-pressed={pref === p} onClick={() => setPref(p)}>
               {p === 'auto' ? t('lang.auto') : p.toUpperCase()}
             </SmallBtn>
           ))}
+        </div>
         </div>
       </div>
       </div>

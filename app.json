@@ -1,6 +1,6 @@
 {
   "name": "html-studio",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "displayName": "HTML Studio",
   "description": "View, edit, check and present HTML slide decks. Point at an element in the live preview, leave a comment, and let the agent apply the change.",
   "author": "Cheolhee Han",
@@ -41,8 +41,13 @@
       "/apps/html-studio/api",
       "/apps/html-studio/api/*",
       "/api/chat",
-      "/api/chat/slots"
+      "/api/chat/slots",
+      "/api/agents/installed"
     ],
+    "events": [
+      "slots:user"
+    ],
+    "sessionApproval": true,
     "storage": true
   }
 }

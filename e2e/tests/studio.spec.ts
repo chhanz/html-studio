@@ -1322,3 +1322,130 @@ test('tweak panel: live colour override in the viewer, apply writes DESIGN.md fr
   }).toBe(true)
   await expect(page.getByText(/tokens\.css/).first()).toBeVisible()
 })
+
+test('deck chat: link an existing session; pins and chips go there with a one-time link brief; unlink returns to the deck session', async ({ page }) => {
+  await openApp(page)
+  await addFixtureRoot(page)
+  const home = await fakeHome(page)
+  // Two sessions the user made elsewhere (the dashboard lists them for an app declaring slots:user).
+  await page.request.post('/__ctl/chat/seed', {
+    data: { slots: [
+      { key: 'sess-draft', title: 'Drafting acme deck', messages: 42, project: `${home}`, agent: 'reviewer' },
+      { key: 'sess-other', title: 'Unrelated work', messages: 3 },
+    ] },
+  })
+  await page.getByRole('button', { name: /Deck chat/ }).click()
+  await selectDeck(page, 'acme-quarterly')
+  const pane = page.getByTestId('deck-chat')
+  await expect(pane).toHaveAttribute('data-status', 'none')
+
+  // The picker lists only the user's sessions, with their size and project.
+  await page.getByTestId('chat-link').click()
+  const picker = page.getByTestId('chat-link-picker')
+  await expect(picker).toContainText('Drafting acme deck')
+  await expect(picker).toContainText('42 messages | reviewer | ' + home)
+  await expect(picker).toContainText('Unrelated work')
+  await expect(page.getByTestId('chat-link-confirm')).toBeDisabled()
+  await picker.getByRole('radio', { name: /Drafting acme deck/ }).check()
+  await page.getByTestId('chat-link-confirm').click()
+
+  // Linked: the embed shows the user's session, no deck session was created,
+  // and exactly one short brief went to the linked session.
+  await expect(pane).toHaveAttribute('data-status', 'ready')
+  await expect(pane).toHaveAttribute('data-linked', '1')
+  await expect(page.getByTestId('chat-embed')).toHaveAttribute('data-slot', 'sess-draft')
+  await expect(page.getByTestId('chat-linked')).toContainText('Linked to: Drafting acme deck')
+  await expect(page.getByTestId('chat-linked')).toContainText('project folder is not this deck')
+  let chat = await (await page.request.get('/__ctl/chat')).json()
+  expect(chat.slots.map((s: any) => s.key).sort()).toEqual(['sess-draft', 'sess-other'])
+  let sends = chat.log.filter((l: any) => l.path.startsWith('/api/chat?'))
+  expect(sends).toHaveLength(1)
+  expect(sends[0].body.slot).toBe('sess-draft')
+  expect(sends[0].body.message).toContain('HTML Studio has linked this session to a slide deck')
+  expect(sends[0].body.message).toContain(`Path: ${home}/decks/acme-quarterly`)
+  expect(sends[0].body.message).toContain('Pin batches name the file')
+  // The user's session is theirs: never re-pointed at the deck folder.
+  expect(chat.log.some((l: any) => /\/project$/.test(l.path))).toBe(false)
+
+  // A quick action goes to the linked session, with no second brief.
+  await page.getByTestId('quick-chips').getByRole('button', { name: /^Summarize$/ }).click()
+  await expect(page.getByTestId('quick-chips').getByRole('status')).toHaveText('Sent to the deck chat')
+  chat = await (await page.request.get('/__ctl/chat')).json()
+  sends = chat.log.filter((l: any) => l.path.startsWith('/api/chat?'))
+  expect(sends).toHaveLength(2)
+  expect(sends[1].body.slot).toBe('sess-draft')
+  expect(sends[1].body.message).toContain('Summarize slide 1 of 4')
+  expect(chat.slots.find((s: any) => s.key === 'sess-draft').messages).toBe(44)
+
+  // The link survives a reload (it is a stored preference, not a session detail).
+  await page.reload()
+  await page.waitForFunction(() => (window as any).__hsReady === true)
+  await selectDeck(page, 'acme-quarterly')
+  await expect(pane).toHaveAttribute('data-linked', '1')
+  await expect(page.getByTestId('chat-embed')).toHaveAttribute('data-slot', 'sess-draft')
+
+  // Unlink: back to "no deck session yet"; starting one creates the deck's own session as before.
+  // (The pane's open state is remembered across the reload.)
+  await expect(page.getByRole('button', { name: /Deck chat/ })).toHaveAttribute('aria-expanded', 'true')
+  await page.getByTestId('chat-unlink').click()
+  await expect(pane).toHaveAttribute('data-linked', '0')
+  await expect(pane).toHaveAttribute('data-status', 'none')
+  await page.getByRole('button', { name: /^Start deck chat$/ }).click()
+  await expect(pane).toHaveAttribute('data-status', 'ready')
+  await expect(page.getByTestId('chat-embed')).toHaveAttribute('data-slot', /^html-studio-[0-9a-f]{12}$/)
+  chat = await (await page.request.get('/__ctl/chat')).json()
+  expect(chat.slots).toHaveLength(3)
+
+  // A linked session that no longer exists is dropped silently and the deck session is used.
+  await page.evaluate((home) => localStorage.setItem(`hs.chat.link:${home}/decks/acme-quarterly`, 'sess-gone'), home)
+  await selectDeck(page, 'acme-built')
+  await selectDeck(page, 'acme-quarterly')
+  await expect(pane).toHaveAttribute('data-linked', '0')
+  await expect(page.getByTestId('chat-embed')).toHaveAttribute('data-slot', /^html-studio-/)
+  expect(await page.evaluate((home) => localStorage.getItem(`hs.chat.link:${home}/decks/acme-quarterly`), home)).toBeNull()
+})
+
+test('agent picker: new deck sessions are created with the chosen agent; existing ones keep theirs', async ({ page }) => {
+  await openApp(page)
+  await addFixtureRoot(page)
+  const picker = page.getByTestId('agent-picker')
+  await expect(picker).toBeEnabled()
+  await expect(picker.locator('option')).toHaveText(['Default', 'kirocrew', 'deck-editor', 'reviewer'])
+  await expect(picker).toHaveValue('')
+
+  // Default: the deck session is created with agent '' (the dashboard's default).
+  await page.getByRole('button', { name: /Deck chat/ }).click()
+  await selectDeck(page, 'acme-quarterly')
+  await page.getByRole('button', { name: /^Start deck chat$/ }).click()
+  await expect(page.getByTestId('deck-chat')).toHaveAttribute('data-status', 'ready')
+  let chat = await (await page.request.get('/__ctl/chat')).json()
+  expect(chat.slots).toHaveLength(1)
+  expect(chat.slots[0].agent).toBe('')
+  const creates = () => chat.log.filter((l: any) => l.method === 'POST' && l.path === '/api/chat/slots')
+  expect(creates().at(-1).body.agent).toBe('')
+
+  // Pick an agent: the choice persists, and the NEXT deck's session carries it.
+  await picker.selectOption('deck-editor')
+  expect(await page.evaluate(() => localStorage.getItem('hs.chat.agent'))).toBe('deck-editor')
+  await selectDeck(page, 'acme-built')
+  await page.getByRole('button', { name: /^Start deck chat$/ }).click()
+  await expect(page.getByTestId('deck-chat')).toHaveAttribute('data-status', 'ready')
+  chat = await (await page.request.get('/__ctl/chat')).json()
+  expect(chat.slots).toHaveLength(2)
+  expect(creates().at(-1).body.agent).toBe('deck-editor')
+  expect(chat.slots.find((s: any) => s.title.endsWith('acme-built')).agent).toBe('deck-editor')
+  // The first deck's session was fixed at creation and stays on the default.
+  expect(chat.slots.find((s: any) => s.title.endsWith('acme-quarterly')).agent).toBe('')
+  // Sends never carry an agent (the dashboard refuses a mismatch with the session's agent).
+  expect(chat.log.filter((l: any) => l.path.startsWith('/api/chat?')).every((l: any) => l.body.agent === '')).toBe(true)
+
+  // Reload keeps the choice; a saved agent that is no longer installed is shown as such.
+  await page.reload()
+  await page.waitForFunction(() => (window as any).__hsReady === true)
+  await expect(page.getByTestId('agent-picker')).toHaveValue('deck-editor')
+  await page.evaluate(() => localStorage.setItem('hs.chat.agent', 'retired-agent'))
+  await page.reload()
+  await page.waitForFunction(() => (window as any).__hsReady === true)
+  await expect(page.getByTestId('agent-picker')).toHaveValue('retired-agent')
+  await expect(page.getByTestId('agent-picker').locator('option[value="retired-agent"]')).toHaveText('retired-agent (not installed)')
+})

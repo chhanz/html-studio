@@ -307,5 +307,20 @@
   "build.script.found": "This deck has {script}. Build with it ({command}) instead of the built-in assembler?",
   "build.script.use": "Use {script}",
   "build.script.ignore": "Keep built-in",
-  "build.stale": "Slides changed since the last build. The show and the output view still show the old build."
+  "build.stale": "Slides changed since the last build. The show and the output view still show the old build.",
+  "chat.link": "Link session",
+  "chat.link.hint": "Send this deck's requests to one of your existing sessions instead of the deck's own session",
+  "chat.link.pick": "Choose the session that should receive requests about this deck. The session that drafted the deck keeps its context.",
+  "chat.link.none": "No sessions of yours to link. Start one on the Chat page first.",
+  "chat.link.messages": "{count} messages",
+  "chat.link.confirm": "Link",
+  "chat.link.cancel": "Cancel",
+  "chat.linked": "Linked to: {title}",
+  "chat.linked.project_differs": "(its project folder is not this deck; the agent still gets absolute paths)",
+  "chat.unlink": "Unlink",
+  "agent.label": "Agent",
+  "agent.hint": "Agent used for NEW deck sessions. Sessions that already exist keep their agent.",
+  "agent.default": "Default",
+  "agent.default_unavailable": "Default (agent list unavailable)",
+  "agent.missing": "not installed"
 }

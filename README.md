@@ -18,7 +18,7 @@ HTML decks are easy for an agent to write and hard for a person to steer: you en
 **Steer the agent**
 - **Select to edit**: click an element in the preview, write what should change, send the pins to the deck's chat session in one batch (up to 50 pins; the rest wait as drafts for the next batch). The agent gets file, selector, text and your comment, and reports back per pin.
 - **Quick requests**: one-click prompts for the current slide (tighten text, draft the next slide, write notes).
-- **Deck chat**: a chat session bound to the deck folder, briefed once on the deck's layout, stylesheet, build and conventions.
+- **Deck chat**: a chat session bound to the deck folder, briefed once on the deck's layout, stylesheet, build and conventions. **Link session** sends the deck's pins and quick actions to one of your existing sessions instead (the one that drafted the deck keeps its context; a short brief goes there once), and the **Agent** picker in the status bar chooses which agent NEW deck sessions are created with (existing sessions keep theirs).
 
 ![Select an element, comment, send the batch](assets/docs/select-to-edit.png)
 

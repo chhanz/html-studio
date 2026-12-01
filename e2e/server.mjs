@@ -126,9 +126,17 @@ function serveFile(res, root, rel) {
 //   POST /api/chat/slots {name, title}         get-or-create by name → {key, messages, title}
 //   POST /api/chat/slots/<key>/project {project}
 //   POST /api/chat?ws=1 {message, slot}       counts as one message on the slot
+//   GET  /api/agents/installed                 installed agents (fixed list)
 // Every call is appended to chatLog so a test can assert the exact sequence.
+// /__ctl/chat/seed {slots:[{key,title,messages,project,agent}]} plants
+// user-made sessions (what the dashboard shows an app declaring slots:user).
 const chatSlots = new Map()
 const chatLog = []
+const FAKE_AGENTS = [
+  { name: 'kirocrew', description: 'default', source: 'kirocrew' },
+  { name: 'deck-editor', description: 'edits decks', source: 'package' },
+  { name: 'reviewer', description: 'reviews decks', source: 'package' },
+]
 function fakeChatApi(req, res, p, body) {
   const json = body.length ? JSON.parse(body.toString('utf-8')) : {}
   chatLog.push({ method: req.method, path: req.url, body: json })
@@ -136,11 +144,13 @@ function fakeChatApi(req, res, p, body) {
     res.writeHead(code, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(obj))
   }
+  if (req.method === 'GET' && p === '/api/agents/installed') return send(200, FAKE_AGENTS)
   if (req.method === 'GET' && p === '/api/chat/slots') return send(200, [...chatSlots.values()])
   if (req.method !== 'POST') return send(405, { error: 'method' })
   if (p === '/api/chat/slots') {
     const name = String(json.name || `chat-${chatSlots.size + 1}`)
-    if (!chatSlots.has(name)) chatSlots.set(name, { key: name, title: json.title || '', messages: 0, project: '' })
+    // Like the dashboard: a falsy agent means the default; the agent is fixed at creation.
+    if (!chatSlots.has(name)) chatSlots.set(name, { key: name, title: json.title || '', messages: 0, project: '', agent: json.agent || '' })
     return send(200, chatSlots.get(name))
   }
   const m = /^\/api\/chat\/slots\/([^/]+)\/project$/.exec(p)
@@ -219,7 +229,12 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify({ slots: [...chatSlots.values()], log: chatLog }))
     }
-    if (p.startsWith('/api/chat')) return fakeChatApi(req, res, p, body)
+    if (p === '/__ctl/chat/seed') {
+      for (const s of JSON.parse(body.toString('utf-8')).slots) chatSlots.set(s.key, { messages: 0, project: '', agent: '', ...s })
+      res.writeHead(200)
+      return res.end('seeded')
+    }
+    if (p.startsWith('/api/chat') || p === '/api/agents/installed') return fakeChatApi(req, res, p, body)
     if (p.startsWith('/apps/html-studio/api/')) return await proxy(req, res, body)
     if (p === '/' || p === '/index.html') return serveFile(res, here, 'harness.html')
     if (p === '/app.json') return serveFile(res, repo, 'app.json')
