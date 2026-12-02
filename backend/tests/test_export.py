@@ -91,6 +91,35 @@ class BuiltinOutputPrintTests(unittest.TestCase):
             finally:
                 p.stop()
 
+    def test_print_flattens_blurred_shadows_unless_the_deck_opts_out(self) -> None:
+        """Chromium writes a blurred box-shadow into the PDF as a soft mask, which
+        macOS Preview paints as a grey slab. By default the print document drops
+        blur effects, so the PDF carries no soft masks; studio.json
+        {"print": {"flatten": false}} keeps them (and the masks come back)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            deck = Path(tmp) / "deck"
+            (deck / "slides").mkdir(parents=True)
+            (deck / "deck.css").write_text(".card{background:#fff;box-shadow:0 18px 44px rgba(22,29,38,.4);padding:40px}")
+            for i in range(2):
+                (deck / "slides" / f"{(i + 1) * 10:03d}.html").write_text(f"<section class='slide'><div class='card'>S{i}</div></section>")
+            p = preview.DeckPreview(deck, "slides", "deck.css")
+            port = p.start()
+            out = deck / "deck.pdf"
+            try:
+                self.assertTrue(p.print_flatten())
+                self.assertIn("box-shadow:none!important", p.render_print())
+                export.render_pdf(BROWSER, f"http://127.0.0.1:{port}/print", out, timeout=60, expected_pages=2)
+                flat = out.read_bytes()
+                self.assertEqual(flat.count(b"/SMask"), 0, "flattened PDF still carries soft masks")
+                # Opt out: shadows stay, so soft masks come back (negative control for the check above).
+                (deck / "studio.json").write_text('{"print": {"flatten": false}}')
+                self.assertFalse(p.print_flatten())
+                self.assertNotIn("box-shadow:none!important", p.render_print())
+                export.render_pdf(BROWSER, f"http://127.0.0.1:{port}/print", out, timeout=60, expected_pages=2)
+                self.assertGreater(out.read_bytes().count(b"/SMask"), 0, "shadowed PDF should carry soft masks")
+            finally:
+                p.stop()
+
     def test_pdf_with_wrong_page_count_is_refused_not_saved(self) -> None:
         """A preview server that is gone mid-render leaves Chromium an error page,
         which prints as ONE page; that must not land in deck.pdf. The expected

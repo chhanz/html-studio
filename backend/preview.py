@@ -571,6 +571,21 @@ class DeckPreview:
             return [hidden + sec for sec in split_sections(text)]
         return [f.read_text(encoding="utf-8", errors="replace") for f in self.slide_files()]
 
+    def print_flatten(self) -> bool:
+        """Whether the print document drops blurred shadows and filters (default yes).
+
+        Read from the deck's ``studio.json`` on every print so a change applies to
+        the next export without restarting the preview. A missing, unreadable or
+        non-boolean value means the default.
+        """
+        try:
+            data = json.loads((self.deck_dir / "studio.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        section = data.get("print") if isinstance(data, dict) else None
+        flag = section.get("flatten") if isinstance(section, dict) else None
+        return flag if isinstance(flag, bool) else True
+
     def print_page_count(self) -> int:
         """Pages the print document yields: every slide not hidden by its deck."""
         return sum(1 for f in self._print_fragments() if not _print_page_hidden(f))
@@ -625,6 +640,21 @@ class DeckPreview:
             ".hs-print .slide *{animation:none!important;transition:none!important}"
             "</style>"
         )
+        if self.print_flatten():
+            force += (
+                # Blurred shadows and filters become alpha-mask images in the PDF
+                # (Chromium writes them as soft masks). macOS Preview paints those
+                # masks as solid grey boxes the size of the blur, so a card with a
+                # soft shadow prints with a grey slab behind it. Flat colour, even
+                # translucent, is fine; it is the blur that is not. The deck's
+                # source and the show keep their shadows: this is print only.
+                # Opt out per deck with studio.json {"print": {"flatten": false}}.
+                "<style>"
+                ".hs-print *,.hs-print *::before,.hs-print *::after{"
+                "box-shadow:none!important;text-shadow:none!important;"
+                "filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}"
+                "</style>"
+            )
         body = "".join(_print_page(_inject_pageno(frag, i + 1)) for i, frag in enumerate(fragments))
         return (
             "<!doctype html><html><head><meta charset=\"utf-8\"><base href=\"/\">"
