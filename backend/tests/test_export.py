@@ -91,6 +91,54 @@ class BuiltinOutputPrintTests(unittest.TestCase):
             finally:
                 p.stop()
 
+    def test_print_page_honours_rules_scoped_to_the_studio_stage_wrapper(self) -> None:
+        """Themes and decks scope their no-runtime rules (logo sizes, static chrome)
+        to ``.hs-stage``, the wrapper the slide view and thumbnails use. A print
+        page must carry the same hook, or a slide prints differently from how the
+        studio shows it (seen as a cover filled by a full-size AWS logo)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            deck = Path(tmp) / "deck"
+            (deck / "assets").mkdir(parents=True)
+            # A 400x400 PNG so the natural size is unmistakable.
+            import base64, struct, zlib
+            raw = b"".join(b"\x00" + b"\xff\x00\x00" * 400 for _ in range(400))
+            def chunk(t: bytes, d: bytes) -> bytes:
+                return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+            png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 400, 400, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+            (deck / "assets" / "logo.png").write_bytes(png)
+            (deck / "index.html").write_text(
+                "<!doctype html><html><head><meta charset='utf-8'><style>"
+                ".hs-stage .brand img{width:50px;height:auto}"
+                "</style></head><body>"
+                "<section class='slide'><div class='brand'><img src='assets/logo.png'></div></section>"
+                "</body></html>"
+            )
+            p = preview.DeckPreview(deck, ".", None, entry="index.html")
+            port = p.start()
+            try:
+                import subprocess
+                import urllib.request
+                # The print document carries slides only (no deck scripts), so the
+                # probe is appended to a copy served from the same origin.
+                doc = urllib.request.urlopen(f"http://127.0.0.1:{port}/print", timeout=10).read().decode()
+                probe = (
+                    "<script>window.addEventListener('load',()=>{const i=document.querySelector('img');"
+                    "document.title='w='+Math.round(i.getBoundingClientRect().width)})</script>"
+                )
+                (deck / "assets" / "__probe.html").write_text(doc.replace("</body>", probe + "</body>"))
+                r = subprocess.run(
+                    [BROWSER, "--headless", "--disable-gpu", "--no-sandbox", "--use-mock-keychain", "--password-store=basic",
+                     "--no-first-run", "--window-size=1280,720", "--virtual-time-budget=3000", "--dump-dom",
+                     f"http://127.0.0.1:{port}/assets/__probe.html"],
+                    capture_output=True, text=True, timeout=60,
+                )
+            finally:
+                p.stop()
+            import re
+            m = re.search(r"<title>(.*?)</title>", r.stdout, re.S)
+            self.assertIsNotNone(m, r.stdout[:300])
+            self.assertEqual(m.group(1), "w=50")
+
     def test_print_survives_deck_defining_a_fixed_stage_and_hidden_slides(self) -> None:
         """A single-file deck whose own CSS makes `.stage` a fixed, clipped 16:9 box
         (and hides every slide until the runtime marks it active) must still print

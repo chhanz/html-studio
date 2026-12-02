@@ -168,7 +168,12 @@ def _print_page(fragment: str) -> str:
     """
     m = _SECTION_RE.search(fragment)
     hidden = " hidden" if m and _SLIDE_HIDDEN_RE.match(m.group(0)) else ""
-    return f'<div class="hs-page stage"{hidden}>{fragment}</div>'
+    # ``hs-stage`` too: the slide view and the thumbnails wrap a slide in
+    # ``.hs-stage``, and themes and decks scope their "render without the
+    # runtime" rules (visible rise elements, static chrome, logo sizes) to it.
+    # A print page is the same situation, so it carries the same hook; otherwise
+    # a slide prints differently from how the studio shows it.
+    return f'<div class="hs-page hs-stage stage"{hidden}>{fragment}</div>'
 
 
 # Helper injected into the built deck when it is shown inside the studio's
