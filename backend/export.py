@@ -76,7 +76,11 @@ def find_browser() -> str | None:
     return None
 
 
-def render_pdf(browser: str, url: str, out_path: Path, *, timeout: int = PDF_TIMEOUT_SEC) -> None:
+def render_pdf(
+    browser: str, url: str, out_path: Path, *, timeout: int = PDF_TIMEOUT_SEC, expected_pages: int | None = None
+) -> None:
+    """Print *url* to *out_path*. With *expected_pages*, a PDF with any other page
+    count is refused (:class:`PdfPageMismatch`) instead of saved."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(".pdf.part")
     # A throwaway profile plus mock keychain / basic password store: without
@@ -101,7 +105,35 @@ def render_pdf(browser: str, url: str, out_path: Path, *, timeout: int = PDF_TIM
         err = stderr_text.strip().splitlines()
         # Chromium logs harmless noise on stderr; keep only the tail for diagnosis.
         raise RuntimeError("pdf render produced no file: " + " | ".join(err[-3:]) if err else "pdf render produced no file")
+    if expected_pages is not None:
+        got = pdf_page_count(tmp.read_bytes())
+        if got != expected_pages:
+            tmp.unlink(missing_ok=True)
+            raise PdfPageMismatch(expected_pages, got)
     os.replace(tmp, out_path)
+
+
+class PdfPageMismatch(RuntimeError):
+    """The rendered PDF does not have one page per slide.
+
+    Chromium prints whatever document it got: an error page from a preview
+    server that went away, or a document whose assets had not arrived, prints
+    as a single page and would be saved over the user's deck.pdf as if it were
+    the deck. One page for a 38-slide deck is never right, so it is refused.
+    """
+
+    def __init__(self, expected: int, got: int) -> None:
+        super().__init__(f"pdf has {got} page(s), expected {expected}")
+        self.expected = expected
+        self.got = got
+
+
+_PAGE_RE = re.compile(rb"/Type\s*/Page(?![s/\w])")
+
+
+def pdf_page_count(data: bytes) -> int:
+    """Number of page objects in a PDF (what pdftoppm would render)."""
+    return len(_PAGE_RE.findall(data))
 
 
 def safe_pdf_name(deck_name: str) -> str:
@@ -114,18 +146,26 @@ class ExportJobs:
         self._lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
 
-    def start(self, browser: str, url: str, out_path: Path) -> str:
+    def start(self, browser: str, url: str, out_path: Path, expected_pages: int | None = None) -> str:
         job_id = uuid.uuid4().hex[:12]
         with self._lock:
             self._gc()
             self._jobs[job_id] = {"state": "running", "started": time.time(), "output": str(out_path)}
-        threading.Thread(target=self._run, args=(job_id, browser, url, out_path), daemon=True).start()
+        threading.Thread(target=self._run, args=(job_id, browser, url, out_path, expected_pages), daemon=True).start()
         return job_id
 
-    def _run(self, job_id: str, browser: str, url: str, out_path: Path) -> None:
+    def _run(self, job_id: str, browser: str, url: str, out_path: Path, expected_pages: int | None = None) -> None:
         try:
-            render_pdf(browser, url, out_path)
+            try:
+                render_pdf(browser, url, out_path, expected_pages=expected_pages)
+            except PdfPageMismatch:
+                # Once more: the first render can race the preview server or a
+                # slow asset; a second one right after is what the user used to
+                # do by hand. Still wrong after that is an error, not a save.
+                render_pdf(browser, url, out_path, expected_pages=expected_pages)
             result = {"state": "done", "output": str(out_path), "bytes": out_path.stat().st_size}
+        except PdfPageMismatch as exc:
+            result = {"state": "error", "error": "pdf_pages", "detail": str(exc), "expected": exc.expected, "got": exc.got}
         except subprocess.TimeoutExpired:
             result = {"state": "error", "error": "pdf_timeout"}
         except Exception as exc:  # surfaced verbatim to the UI as detail

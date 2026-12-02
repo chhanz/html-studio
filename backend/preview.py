@@ -160,14 +160,18 @@ _SLIDE_HIDDEN_RE = re.compile(
 )
 
 
+def _print_page_hidden(fragment: str) -> bool:
+    """Whether the deck hides this slide (``hidden`` attribute or ``is-hidden`` class)."""
+    m = _SECTION_RE.search(fragment)
+    return bool(m and _SLIDE_HIDDEN_RE.match(m.group(0)))
+
+
 def _print_page(fragment: str) -> str:
     """Wrap one slide fragment in its own 1280x720 page box for the print document.
 
-    A slide its deck hides (``hidden`` attribute or ``is-hidden`` class) hides
-    its page too, so it leaves no blank sheet behind.
+    A slide its deck hides hides its page too, so it leaves no blank sheet behind.
     """
-    m = _SECTION_RE.search(fragment)
-    hidden = " hidden" if m and _SLIDE_HIDDEN_RE.match(m.group(0)) else ""
+    hidden = " hidden" if _print_page_hidden(fragment) else ""
     # ``hs-stage`` too: the slide view and the thumbnails wrap a slide in
     # ``.hs-stage``, and themes and decks scope their "render without the
     # runtime" rules (visible rise elements, static chrome, logo sizes) to it.
@@ -560,6 +564,17 @@ class DeckPreview:
         config_tag = "<script>window.HS_PRESENTER=" + cfg + "</script>\n"
         return page.replace(marker, config_tag + marker, 1)
 
+    def _print_fragments(self) -> list[str]:
+        if self.entry:
+            text = self._entry_text()
+            _, hidden = inherited_chrome(text)
+            return [hidden + sec for sec in split_sections(text)]
+        return [f.read_text(encoding="utf-8", errors="replace") for f in self.slide_files()]
+
+    def print_page_count(self) -> int:
+        """Pages the print document yields: every slide not hidden by its deck."""
+        return sum(1 for f in self._print_fragments() if not _print_page_hidden(f))
+
     def render_print(self) -> str:
         """One document with every slide laid out as a 1280x720 page, for PDF export.
 
@@ -570,13 +585,11 @@ class DeckPreview:
         """
         head_extra = ""
         if self.entry:
-            text = self._entry_text()
-            head_extra, hidden = inherited_chrome(text)
-            fragments = [hidden + sec for sec in split_sections(text)]
+            head_extra, _ = inherited_chrome(self._entry_text())
             title = self.entry
         else:
-            fragments = [f.read_text(encoding="utf-8", errors="replace") for f in self.slide_files()]
             title = self.deck_dir.name
+        fragments = self._print_fragments()
         css_href = None if head_extra else self._css_href()
         link = f'<link rel="stylesheet" href="{html.escape(css_href, quote=True)}">' if css_href else ""
         tokens_href = None if head_extra else self._tokens_href()
@@ -821,7 +834,15 @@ class PreviewRegistry:
         wanted = frozenset(f.strip("/") for f in extra_files if f) | ({css_rel.strip("/")} if css_rel else frozenset())
         with self._lock:
             existing = self._by_deck.get(key)
-            if existing and existing.port and existing.extra_files == wanted and existing.entry == entry and existing.css_rel == css_rel:
+            if existing and existing.port and existing.entry == entry and existing.css_rel == css_rel:
+                # Extra servable files only ever widen: callers name what THEY
+                # need (the build output, nothing, ...) and must not restart a
+                # server another caller is reading from. A restart here moved
+                # the port under a running PDF render (the UI re-ensured with the
+                # output while /pdf had ensured without it), which printed one
+                # blank page. The set is read per request, so widening is live.
+                if not wanted <= existing.extra_files:
+                    existing.extra_files = existing.extra_files | wanted
                 return existing
             if existing:
                 existing.stop()

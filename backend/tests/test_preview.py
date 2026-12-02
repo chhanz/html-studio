@@ -109,8 +109,22 @@ class ServerTests(unittest.TestCase):
         a = reg.ensure(self.deck, "slides", None)
         b = reg.ensure(self.deck, "slides", None)
         self.assertIs(a, b)
+        # Asking for more servable files widens the running server instead of
+        # restarting it: a restart moved the port under a PDF render that another
+        # caller had started (one blank page saved as the deck's PDF).
+        (self.deck / "index.html").write_text("<html>built</html>")
+        self.assertEqual(get(f"http://127.0.0.1:{a.port}/index.html")[0], 404)
         c = reg.ensure(self.deck, "slides", None, extra_files=("index.html",))
-        self.assertIsNot(a, c)  # allow-list changed -> restarted
+        self.assertIs(a, c)
+        self.assertEqual(get(f"http://127.0.0.1:{a.port}/index.html")[0], 200)
+        # Asking for fewer keeps the wider set (the other caller still reads it).
+        d = reg.ensure(self.deck, "slides", None)
+        self.assertIs(a, d)
+        self.assertEqual(get(f"http://127.0.0.1:{a.port}/index.html")[0], 200)
+        # A different stylesheet or entry is a different document: that restarts.
+        (self.deck / "other.css").write_text("")
+        e = reg.ensure(self.deck, "slides", "other.css")
+        self.assertIsNot(a, e)
         self.assertTrue(reg.stop(self.deck))
         self.assertFalse(reg.stop(self.deck))
         reg.stop_all()

@@ -925,7 +925,8 @@ def route_pdf_start(_h: "Handler", body: dict[str, Any]) -> tuple[int, Any]:
         return 409, {"error": "not_a_deck"}
     p = PREVIEWS.ensure(deck, info["slidesDir"], _deck_css(deck), entry=info.get("entry"))
     out_path = deck / export_lib.safe_pdf_name(deck.name)
-    job_id = PDF_JOBS.start(browser, f"http://127.0.0.1:{p.port}/print", out_path)
+    # One page per visible slide; anything else is a failed render, not a deck.
+    job_id = PDF_JOBS.start(browser, f"http://127.0.0.1:{p.port}/print", out_path, expected_pages=p.print_page_count())
     return 200, {"id": job_id, "state": "running", "output": str(out_path)}
 
 

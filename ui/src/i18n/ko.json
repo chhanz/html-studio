@@ -322,5 +322,6 @@
   "agent.hint": "새로 만드는 덱 세션에 쓰는 에이전트입니다. 이미 있는 세션은 그대로 유지됩니다.",
   "agent.default": "기본",
   "agent.default_unavailable": "기본 (에이전트 목록을 읽지 못함)",
-  "agent.missing": "설치되지 않음"
+  "agent.missing": "설치되지 않음",
+  "error.pdf_pages": "PDF 페이지 수가 덱과 맞지 않아 저장하지 않았습니다(미리보기가 다시 로드되는 중이었습니다). 다시 시도해 주세요."
 }

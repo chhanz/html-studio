@@ -322,5 +322,6 @@
   "agent.hint": "Agent used for NEW deck sessions. Sessions that already exist keep their agent.",
   "agent.default": "Default",
   "agent.default_unavailable": "Default (agent list unavailable)",
-  "agent.missing": "not installed"
+  "agent.missing": "not installed",
+  "error.pdf_pages": "PDF rendering came out with the wrong number of pages (the deck's preview was reloading). Try again."
 }

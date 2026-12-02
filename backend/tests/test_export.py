@@ -91,6 +91,55 @@ class BuiltinOutputPrintTests(unittest.TestCase):
             finally:
                 p.stop()
 
+    def test_pdf_with_wrong_page_count_is_refused_not_saved(self) -> None:
+        """A preview server that is gone mid-render leaves Chromium an error page,
+        which prints as ONE page; that must not land in deck.pdf. The expected
+        count is the deck's visible slides; a mismatch raises and leaves no file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            deck = Path(tmp) / "deck"
+            (deck / "slides").mkdir(parents=True)
+            for i in range(3):
+                (deck / "slides" / f"{(i + 1) * 10:03d}.html").write_text(f"<section class='slide'><h1>S{i}</h1></section>")
+            (deck / "slides" / "040.html").write_text("<section class='slide' hidden><h1>backup</h1></section>")
+            p = preview.DeckPreview(deck, "slides", None)
+            port = p.start()
+            self.assertEqual(p.print_page_count(), 3)  # the hidden slide prints no page
+            out = deck / "deck.pdf"
+            try:
+                # Correct count: saved.
+                export.render_pdf(BROWSER, f"http://127.0.0.1:{port}/print", out, timeout=60, expected_pages=3)
+                self.assertEqual(pdf_pages(out.read_bytes()), 3)
+                out.unlink()
+                # Server gone (what a registry restart used to do): one error page, refused.
+                p.stop()
+                with self.assertRaises(export.PdfPageMismatch) as cm:
+                    export.render_pdf(BROWSER, f"http://127.0.0.1:{port}/print", out, timeout=60, expected_pages=3)
+                self.assertEqual((cm.exception.expected, cm.exception.got), (3, 1))
+                self.assertFalse(out.exists())
+                self.assertFalse(out.with_suffix(".pdf.part").exists())
+            finally:
+                p.stop()
+
+    def test_export_job_retries_once_then_reports_page_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            deck = Path(tmp) / "deck"
+            (deck / "slides").mkdir(parents=True)
+            (deck / "slides" / "010.html").write_text("<section class='slide'><h1>S</h1></section>")
+            p = preview.DeckPreview(deck, "slides", None)
+            port = p.start()
+            p.stop()  # dead server: every render yields the one-page error document
+            jobs = export.ExportJobs()
+            job = jobs.start(BROWSER, f"http://127.0.0.1:{port}/print", deck / "deck.pdf", expected_pages=4)
+            for _ in range(600):
+                rec = jobs.status(job)
+                if rec and rec["state"] != "running":
+                    break
+                time.sleep(0.1)
+            self.assertEqual(rec["state"], "error")
+            self.assertEqual(rec["error"], "pdf_pages")
+            self.assertEqual((rec["expected"], rec["got"]), (4, 1))
+            self.assertFalse((deck / "deck.pdf").exists())
+
     def test_print_page_honours_rules_scoped_to_the_studio_stage_wrapper(self) -> None:
         """Themes and decks scope their no-runtime rules (logo sizes, static chrome)
         to ``.hs-stage``, the wrapper the slide view and thumbnails use. A print
