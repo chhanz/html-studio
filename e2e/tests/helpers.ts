@@ -29,9 +29,18 @@ export async function addFixtureRoot(page: Page) {
 
 export async function selectDeck(page: Page, name: string) {
   // Picking a deck collapses the Decks section; reopen it when switching decks.
+  // The collapse happens a moment after a pick, so reading aria-expanded once can
+  // race it (read "open", then the option hides under us). Try the option; if it
+  // is not clickable within a short grace period, open the section and retry.
   const decksHeader = page.getByRole('button', { name: /^▸?\s*(Decks|덱)/ }).first()
   if ((await decksHeader.count()) && (await decksHeader.getAttribute('aria-expanded')) === 'false') await decksHeader.click()
-  await page.getByRole('option', { name: new RegExp(name) }).click()
+  const option = page.getByRole('option', { name: new RegExp(name) })
+  try {
+    await option.click({ timeout: 3000 })
+  } catch {
+    await decksHeader.click()
+    await option.click()
+  }
   // Slides section opens and thumbnails render.
   await expect(page.locator('#slides-body')).toBeVisible()
 }
