@@ -47,6 +47,8 @@ cd .. && ./verify.sh
 
 `main` holds sources only; `ui/dist` is ignored there. The Kiro Crew app catalog installs by plain git clone with no build step, so it points at a release branch commit, which is `main` plus the built UI. Each version gets its own branch, `release-v<version>` (for example `release-v0.1.35`), and a tag `v<version>` on the same commit. To cut one, bump `version` in `app.json` and `APP_VERSION` in `backend/server.py` together (`verify.sh` checks they match), then run `tools/release.sh` from a clean `main`: it builds the UI, creates `release-v<version>` from `main`, commits `ui/dist` there and tags it. Push `main`, the release branch and the tag. The older `release` branch holds v0.1.34 and is kept only because the first catalog entry pins its commit.
 
+Store metadata lives in `app.json` and is checked by `tools/check_store_assets.py` (run by `verify.sh` and `tools/release.sh`). The catalog hosts raster art only, so `iconPath` names `assets/icon.png`; edit `assets/icon.svg` and run `python3 tools/make_icon.py` to regenerate it. `screenshots` lists up to 8 raster files of at most 1 MiB each. `minKiroCrewVersion` is the lowest stable Kiro Crew release that has every seam the manifest declares; when the manifest starts using a newer seam, add its first release to `SEAM_FLOORS` in the check and raise the value.
+
 ## Commits and pull requests
 
 - One change per commit, English message: a short imperative first line, then why it was done and what a reader should know.

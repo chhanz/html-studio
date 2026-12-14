@@ -27,6 +27,9 @@ if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
 fi
 branch="${RELEASE_BRANCH:-release-v$version}"
 
+echo "== store assets"
+python3 tools/check_store_assets.py
+
 echo "== build ui"
 (cd ui && npm run build --silent)
 for f in ui/dist/index.mjs ui/dist/icons/nav.svg ui/dist/icons/nav-inactive.svg; do
