@@ -50,6 +50,12 @@ git commit -q -m "Release v$version" -m "main $main_sha plus the built UI (ui/di
 git tag -a "v$version" -m "HTML Studio v$version"
 rel_sha=$(git rev-parse --short HEAD)
 git switch -q main
+# Switching back removes ui/dist from the working tree (tracked on the release
+# branch, ignored here). A local install made from this folder is copied from it
+# again when the app is enabled, so a missing ui/dist leaves the installed app
+# with no page to load. Put the released build back; main stays clean.
+git restore --source="$branch" --worktree -- ui/dist
+[ -f ui/dist/index.mjs ] || { echo "ui/dist was not restored after the release"; exit 1; }
 
 echo "released v$version: $branch@$rel_sha (main@$main_sha)"
 echo "next: git push origin main $branch --tags"
